@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Point matcher - NASCAR DISTRO</title>
+<style>
+:root{--bg:#f6f6f4;--panel:#fff;--ink:#1c1f22;--mute:#5d646b;--line:#d9dbdd;--accent:#0b5cad;--ok:#1b7a3d;--warn:#9a6400;--bad:#b3261e;--okbg:#e4f3e8;--warnbg:#fff1d6;--badbg:#fbe4e2}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#16181a;--panel:#1f2224;--ink:#e8eaec;--mute:#9aa2a9;--line:#34383c;--accent:#6aaeff;--ok:#6fd08c;--warn:#f0b64a;--bad:#ff8a80;--okbg:#17301f;--warnbg:#3a2d10;--badbg:#3b1a18}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 16px}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
+input[type=number]{width:90px;padding:6px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink)}
+button,.btn{padding:8px 14px;border:1px solid var(--accent);background:var(--accent);color:var(--bg);border-radius:4px;font:inherit;cursor:pointer}
+button.alt,.btn.alt{background:transparent;color:var(--accent)}
+button:focus-visible,.btn:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input[type=file]{display:none}
+#drop{margin-top:12px;border:2px dashed var(--line);border-radius:6px;padding:28px;text-align:center;color:var(--mute)}
+#drop.over{border-color:var(--accent);color:var(--ink)}
+#summary{margin:16px 0 8px;display:flex;gap:16px;flex-wrap:wrap;font-weight:600}
+.s-ok{color:var(--ok)}.s-warn{color:var(--warn)}.s-bad{color:var(--bad)}
+.wrap{overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:6px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{position:sticky;top:0;background:var(--panel);cursor:pointer;font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.ok td:first-child{box-shadow:inset 4px 0 var(--ok)}
+tr.warn td:first-child{box-shadow:inset 4px 0 var(--warn)}
+tr.bad td:first-child{box-shadow:inset 4px 0 var(--bad)}
+.tag{padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600}
+.tag.ok{background:var(--okbg);color:var(--ok)}.tag.warn{background:var(--warnbg);color:var(--warn)}.tag.bad{background:var(--badbg);color:var(--bad)}
+.note{color:var(--mute);font-size:12.5px;white-space:normal;min-width:220px}
+td.oot{background:var(--badbg);color:var(--bad);font-weight:700;box-shadow:inset 0 0 0 2px var(--bad)}
+.hide{display:none}
+</style></head><body><main>
+<h1>Point matcher</h1>
+<p class="sub">Upload a measurement JSON. Each point is matched to the closest NASCAR DISTRO feature by XYZ, with name keywords used to break ties. Deltas are your value minus NASCAR measured; any axis outside the ± tolerance is highlighted.</p>
+<div class="bar">
+ <label>Tolerance ± (in)<input id="pm" type="number" step="0.001" min="0" value="0.050"></label>
+ <label>Max match distance (in)<input id="tol" type="number" step="0.01" value="0.25"></label>
+ <label>Sure match within (in)<input id="good" type="number" step="0.01" value="0.05"></label>
+ <span><label class="btn" for="jsonIn" tabindex="0" id="jsonBtn">Choose JSON file</label><input id="jsonIn" type="file" accept=".json,application/json"></span>
+ <span><label class="btn alt" for="xlsIn" tabindex="0">Load a different DISTRO (.xlsx)</label><input id="xlsIn" type="file" accept=".xlsx"></span>
+ <button class="alt hide" id="csvBtn">Download CSV</button>
+</div>
+<div id="drop">Drop a JSON file here <br><span id="refInfo"></span></div>
+<div id="summary"></div>
+<div class="wrap hide" id="tblWrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+</main>
+<script id="core">
+let REF = [["C_CONST_RBM_C_PL",98.934,7.833,2.125,98.928,7.83,2.125],["C_F_BHM_C_MP",69.101,0,5.03,69.101,0,5.03],["C_R_BHM_C_MP",143.95,0,28.708,143.943,0.004,28.727],["C_LF_BHM01f01_M_CI",69.101,-20.798,27.831,69.099,-20.801,27.806],["C_LF_BHM01f02_M_CI",69.101,-19.075,29.523,69.107,-19.083,29.501],["C_LF_BHM01f03_M_CI",69.101,-22.657,29.523,69.091,-22.665,29.494],["C_LF_BHM01f04_M_CI",69.101,-19.075,26.138,69.107,-19.075,26.116],["C_LF_BHM01f05_M_CI",69.101,-22.657,26.138,69.091,-22.656,26.107],["C_LF_BHM02f01_M_CI",69.101,-20.683,5.03,69.104,-20.665,5.026],["C_LF_BHM02f02_M_CI",69.101,-18.776,6.723,69.105,-18.758,6.72],["C_LF_BHM02f03_M_CI",69.101,-22.457,6.723,69.107,-22.438,6.718],["C_LF_BHM02f04_M_CI",69.101,-18.776,3.337,69.101,-18.757,3.335],["C_LF_BHM02f05_M_CI",69.101,-22.457,3.337,69.103,-22.437,3.332],["C_RF_BHM01f01_M_CI",69.101,20.798,27.831,69.089,20.76,27.832],["C_RF_BHM01f02_M_CI",69.101,19.075,29.523,69.09,19.037,29.522],["C_RF_BHM01f03_M_CI",69.101,22.657,29.523,69.082,22.618,29.524],["C_RF_BHM01f04_M_CI",69.101,19.075,26.138,69.095,19.037,26.137],["C_RF_BHM01f05_M_CI",69.101,22.657,26.138,69.087,22.619,26.137],["C_RF_BHM02f01_M_CI",69.101,20.683,5.03,69.098,20.665,5.035],["C_RF_BHM02f02_M_CI",69.101,18.776,6.723,69.101,18.757,6.727],["C_RF_BHM02f03_M_CI",69.101,22.457,6.723,69.11,22.436,6.729],["C_RF_BHM02f04_M_CI",69.101,18.776,3.337,69.084,18.759,3.342],["C_RF_BHM02f05_M_CI",69.101,22.457,3.337,69.093,22.44,3.343],["C_LR_BHM01f01_M_CI",143.95,-14,28.708,143.947,-14.005,28.73],["C_LR_BHM01f02_M_CI",143.95,-12.307,30.401,143.961,-12.312,30.422],["C_LR_BHM01f03_M_CI",143.95,-15.693,30.401,143.94,-15.695,30.423],["C_LR_BHM01f04_M_CI",143.95,-12.307,27.016,143.954,-12.314,27.036],["C_LR_BHM01f05_M_CI",143.95,-15.693,27.016,143.933,-15.698,27.039],["C_LR_BHM02f01_M_CI",143.95,-10.63,6.5,143.972,-10.609,6.516],["C_LR_BHM02f02_M_CI",143.95,-8.937,8.193,143.97,-8.928,8.226],["C_LR_BHM02f03_M_CI",143.95,-12.323,8.193,143.972,-12.315,8.194],["C_LR_BHM02f04_M_CI",143.95,-8.937,4.807,143.973,-8.903,4.839],["C_LR_BHM02f05_M_CI",143.95,-12.323,4.807,143.975,-12.289,4.809],["C_RR_BHM01f01_M_CI",143.95,14,28.708,143.939,14.014,28.723],["C_RR_BHM01f02_M_CI",143.95,12.307,30.401,143.954,12.32,30.416],["C_RR_BHM01f03_M_CI",143.95,15.693,30.401,143.929,15.705,30.417],["C_RR_BHM01f04_M_CI",143.95,12.307,27.016,143.949,12.322,27.03],["C_RR_BHM01f05_M_CI",143.95,15.693,27.016,143.924,15.708,27.032],["C_RR_BHM02f01_M_CI",143.95,10.63,6.5,143.954,10.632,6.493],["C_RR_BHM02f02_M_CI",143.95,8.937,8.193,143.962,8.938,8.19],["C_RR_BHM02f03_M_CI",143.95,12.323,8.193,143.955,12.324,8.183],["C_RR_BHM02f04_M_CI",143.95,8.937,4.807,143.953,8.936,4.803],["C_RR_BHM02f05_M_CI",143.95,12.323,4.807,143.946,12.322,4.798],["C_LF_CONICAL01_M_TP15",89.443,-28.366,1.85,89.458,-28.368,1.827],["C_RF_CONICAL01_M_TP15",89.443,26.366,1.85,89.44,26.4,1.858],["C_LR_CONICAL01_M_TP15",124.166,-28.366,1.85,124.163,-28.356,1.822],["C_RR_CONICAL01_M_TP15",124.165,26.366,1.85,124.138,26.383,1.856],["C_LS_CONICAL01_M_TP15",128.78,-26,30.204,128.799,-25.997,30.13],["C_RS_CONICAL01_M_TP15",128.779,24,30.204,128.759,24.008,30.153],["C_LF_RBM01f01_M_CP",83.193,-27.5,2.125,83.208,-27.479,2.125],["C_LF_RBM01f02_M_CP",85.193,-27.5,2.125,85.208,-27.476,2.119],["C_LF_RBM01f03_M_CP",87.193,-27.5,2.125,87.208,-27.473,2.113],["C_RF_RBM01f01_M_CP",83.193,25.5,2.125,83.192,25.494,2.125],["C_RF_RBM01f02_M_CP",85.193,25.5,2.125,85.192,25.496,2.125],["C_RF_RBM01f03_M_CP",87.193,25.5,2.125,87.192,25.498,2.126],["C_LR_RBM01f01_M_CP",126.415,-27.5,2.125,126.412,-27.456,2.101],["C_LR_RBM01f02_M_CP",128.415,-27.5,2.125,128.411,-27.454,2.097],["C_LR_RBM01f03_M_CP",130.415,-27.5,2.125,130.411,-27.452,2.093],["C_RR_RBM01f01_M_CP",126.415,25.5,2.125,126.387,25.481,2.128],["C_RR_RBM01f02_M_CP",128.415,25.5,2.125,128.386,25.479,2.126],["C_RR_RBM01f03_M_CP",130.415,25.5,2.125,130.386,25.477,2.125],["C_LF_REM01f01_M_CI",69.048,-7,3.875,69.08,-6.98,3.9],["C_RF_REM01f01_M_CI",69.048,8.5,3.875,69.065,8.481,3.891],["C_C_DBM01f01_M_CP",68.911,0,28.925,68.902,-0.009,28.895],["C_LF_GHM01f01_M_CI",99.016,-20.236,46.258,99.013,-20.257,46.273],["C_LF_GHM01f02_M_CP",97.67,-21.077,46.258,97.677,-21.111,46.279],["C_LF_GHM01f03_M_CP",98.662,-18.586,46.258,98.643,-18.609,46.271],["C_LF_GHM01f04_M_CP",100.344,-21.278,46.258,100.355,-21.296,46.272],["C_RF_GHM01f01_M_CI",99.016,20.236,46.258,99.025,20.235,46.237],["C_RF_GHM01f02_M_CP",97.67,21.077,46.258,97.684,21.081,46.244],["C_RF_GHM01f03_M_CP",98.662,18.586,46.258,98.663,18.589,46.238],["C_RF_GHM01f04_M_CP",100.344,21.278,46.258,100.359,21.27,46.232],["C_LR_GHM01f01_M_CI",132.313,-17.244,47.042,132.331,-17.227,47.08],["C_LR_GHM01f02_M_CP",132.313,-15.657,47.042,132.329,-15.643,47.095],["C_LR_GHM01f03_M_CP",132.313,-18.831,47.042,132.337,-18.81,47.065],["C_RR_GHM01f01_M_CI",132.313,17.244,47.042,132.314,17.262,47.061],["C_RR_GHM01f02_M_CP",132.313,15.657,47.042,132.31,15.678,47.066],["C_RR_GHM01f03_M_CP",132.313,18.831,47.042,132.319,18.844,47.055],["C_LF_GHM02F01_M_CP",74.446,-24.885,27.6,74.532,-24.874,27.599],["C_LF_GHM03F01_M_CP",80.42,-28.725,27.6,80.496,-28.727,27.577],["C_LF_GHM04F01_M_CP",72.763,-23.803,22.599,72.821,-23.792,22.607],["C_RF_GHM02F01_M_CP",73.776,23.557,27.8,73.768,23.485,27.79],["C_RF_GHM03F01_M_CP",81.711,26.44,28.346,81.695,26.411,28.368],["C_RF_GHM04F01_M_CP",71.981,22.899,22.677,71.96,22.876,22.681],["C_LS_NAS1AP1_C_PT",130,-27.938,10,130.014,-27.912,10],["C_LS_NAS1AP2_C_PT",130,-28,28,130.006,-28.002,28],["C_RS_NAS1BP1_C_PT",130,26,10,129.975,25.98,10],["C_RS_NAS1BP2_C_PT",130,26,28,129.975,26.011,28],["C_LS_NAS2AP1_C_PT",83.234,-28,10,83.302,-27.973,10],["C_LS_NAS2AP2_C_PT",83.234,-28,28,83.247,-28.041,28],["C_RS_NAS2BP1_C_PT",83.234,25.938,10,83.309,25.911,10],["C_RS_NAS2BP2_C_PT",83.234,26,28,83.243,26.003,28],["C_LS_NAS9A1P1_C_PT",101,-33.993,30.144,101,-33.979,30.154],["C_LS_NAS9A1P2_C_PT",113,-34.055,30.144,113,-33.974,30.172],["C_LS_NAS9A4P1_C_PT",101,-32.954,13.288,101,-32.901,13.293],["C_LS_NAS9A4P2_C_PT",113,-32.954,13.288,113,-32.925,13.315],["C_RS_NAS9B1P1_C_PT",97,30.031,30.144,97,30.019,30.098],["C_RS_NAS9B1P2_C_PT",117,30.031,30.144,117,29.976,30.121],["C_RS_NAS9B2P1_C_PT",97,29.5,24.484,97,29.422,24.487],["C_RS_NAS9B2P2_C_PT",117,29.5,24.484,117,29.446,24.483],["C_RS_NAS9B3P1_C_PT",97,29,18.823,97,28.918,18.83],["C_RS_NAS9B3P2_C_PT",117,29,18.823,117,28.944,18.823],["C_RS_NAS9B4P1_C_PT",97,29,13.194,97,28.958,13.179],["C_RS_NAS9B4P2_C_PT",117,29.031,13.194,117,28.996,13.163],["C_C_NAS4P1_C_PT",97,0,47.666,97,-0.052,47.715],["C_C_NAS4P2_C_PT",117,0,48.138,117,-0.043,48.181],["C_C_NAS4AP1_C_PT",80,0,36.252,80,-0.054,36.259],["C_LS_NAS1CP1_C_PT",130,-4,48.268,130.005,-4,48.298],["C_LS_NAS1CP2_C_PT",130,-18,47.525,130.014,-18,47.535],["C_RS_NAS1DP1_C_PT",130,4,47.909,130.025,4,47.914],["C_RS_NAS1DP2_C_PT",130,18,45.844,129.993,18,45.779],["C_LS_NAS3AP1_C_CI",113,-22.352,46.971,113,-22.393,47.012],["C_RS_NAS3BP1_C_CI",113,22.566,45.949,113,22.509,45.935],["C_LS_NAS3CP1_C_PT",91.657,-4,44.713,91.689,-4,44.71],["C_LS_NAS3CP2_C_PT",93.222,-18,44.744,93.232,-18,44.705],["C_LS_NAS10AP1_C_PT",95.006,-4,47.333,94.986,-4,47.354],["C_LS_NAS10AP2_C_PT",94.906,-18,46.301,94.904,-18,46.289],["C_RS_NAS10BP1_C_PT",95.037,4,47.333,94.975,4,47.335],["C_RS_NAS10BP2_C_PT",94.906,18,46.232,94.838,18,46.206],["C_LS_NAS8BP1_C_CI",83.234,-18,29.977,83.25,-18,29.958],["C_LS_NAS8AP1_C_CI",92.859,-18,30.705,92.836,-18,30.673],["C_RS_NAS8BP1_C_CI",83.234,18,29.998,83.209,18,30.024],["C_RS_NAS8AP1_C_CI",92.86,18,30.676,92.852,18,30.632],["C_LF_SM01F01_M_CP",101.734,-24.66,6.681,101.739,-24.654,6.671],["C_LF_SM02F01_M_CP",101.734,-22.981,6.681,101.743,-22.988,6.656],["C_LR_SM01F01_M_CP",117.502,-24.66,6.681,117.49,-24.65,6.643],["C_LR_SM02F01_M_CP",117.502,-22.981,6.681,117.498,-22.985,6.658],["C_RF_SM01F01_M_CP",99.234,-3.024,6.813,99.228,-3.057,6.833],["C_RF_SM02F01_M_CP",99.234,-4.703,6.813,99.233,-4.718,6.847],["C_RR_SM01F01_M_CP",120.002,-3.024,6.813,119.981,-3.048,6.837],["C_RR_SM02F01_M_CP",120.002,-4.703,6.813,119.96,-4.722,6.838],["C_R_SM01F01_M_CI",130,-21.156,31.174,130.039,-21.153,31.184],["C_R_SM02F01_M_CI",130,-15.156,31.174,130.03,-15.151,31.203],["C_R_SM03F01_M_CI",130,-9.156,31.174,130.02,-9.155,31.198],["C_R_SM04F01_M_CP",129,-6.656,30.151,129.011,-6.687,30.178],["C_LF_EHM01F01_M_CP",84.05,-29.313,6.437,84.033,-29.316,6.431],["C_LF_EHM02F01_M_CP",84.05,-29.313,3.562,84.029,-29.287,3.567],["C_RF_EHM01F01_M_CP",83.988,27.313,6.437,83.997,27.279,6.459],["C_RF_EHM02F01_M_CP",83.988,27.313,3.562,84.005,27.294,3.592],["C_LS_WNM01F01_M_CP",97.337,-32.631,31.405,97.388,-32.626,31.393],["C_LS_WNM02F01_M_CP",112.154,-32.034,31.924,112.177,-32.045,31.951],["C_LS_WNM03F01_M_CP",126.407,-31.459,32.423,126.408,-31.409,32.459],["C_LS_WNM04F01_M_CI",128.04,-22.966,45.772,128.049,-23.012,45.696],["C_LS_WNM05F01_M_ST",100.164,-23.893,44.748,100.151,-23.906,44.741],["C_F_SSM01F01_M_CP",96.707,-0.605,13.86,96.722,-0.683,13.903],["C_F_SSM01F02_M_CP",102.707,-0.605,13.86,102.711,-0.678,13.89],["C_F_SSM02F01_M_CP",96.707,-2.31,13.86,96.714,-2.345,13.858],["C_F_SSM02F02_M_CP",102.707,-2.31,13.86,102.709,-2.328,13.86],["C_R_SSM01F01_M_CP",127.205,-0.855,17.16,127.15,-0.883,17.235],["C_R_SSM02F01_M_CP",127.205,-2.059,17.16,127.146,-2.065,17.256],["C_LS_DPM01F01_M_CP",91.548,-25.84,31.244,91.571,-25.817,31.202],["C_LS_DPM02F01_M_CP",91.548,-10.317,31.685,91.545,-10.287,31.679],["C_RS_DPM02F01_M_CP",91.548,5.212,31.75,91.584,5.262,31.739],["C_RS_DPM01F01_M_CP",91.548,23.84,31.269,91.558,23.848,31.254],["C_F_BPM01F01_M_CP",75.964,-12.559,3.909,75.962,-12.618,3.963],["C_F_BPM01F02_M_CP",90.964,-12.559,3.909,90.96,-12.546,3.977],["C_F_BPM02F01_M_CP",82.964,-14.764,3.909,82.969,-14.777,3.97],["C_F_BPM02F02_M_CP",90.964,-14.764,3.909,90.968,-14.741,3.966],["C_F_BPM03F01_M_CP",75.964,-16.969,3.909,75.979,-16.973,3.994],["C_F_BPM03F02_M_CP",90.964,-16.969,3.909,90.972,-16.937,3.987],["C_F_FBM01F01_M_CP",78.222,17.034,9.84,78.359,17.032,9.839],["C_F_FBM01F02_M_CP",79.147,19.624,9.84,79.271,19.599,9.855],["C_F_FBM02F01_M_CP",90.253,12.737,14.244,90.353,12.749,14.214],["C_F_FBM02F02_M_CP",91.178,15.326,14.244,91.269,15.315,14.192],["C_LS_UBM01F01_M_CP",71.548,-18.682,3,71.577,-18.67,2.988],["C_LS_UBM02F01_M_CP",80.822,-24.026,3,80.837,-23.998,2.989],["C_LS_UBM03F01_M_CP",91.423,-25.5,3,91.419,-25.465,2.988],["C_LS_UBM04F01_M_CP",101.418,-25.5,3,101.401,-25.47,2.964],["C_LS_UBM05F01_M_CP",111.801,-25.5,3,111.779,-25.467,2.969],["C_LS_UBM06F01_M_CP",122.185,-25.5,3,111.779,-25.467,2.969],["C_LS_UBM07F01_M_CP",127.058,-19.045,3,127.028,-19.001,3.032],["C_LS_UBM08F01_M_CP",127.058,-6.139,3,127.014,-6.097,3.034],["C_LS_UBM09F01_M_CP",110.412,-2.859,3,110.368,-2.795,3.015],["C_LS_UBM10F01_M_CP",96.505,-3.807,3,96.51,-3.781,2.988],["C_LS_UBM11F01_M_CP",82.756,-6.107,3,82.796,-6.11,3.025],["C_LS_UBM12F01_M_CP",72.019,-7.904,3,72.075,-7.894,3.012],["C_LS_UBM13F01_M_CP",97.484,-14.988,3,97.494,-14.963,2.991],["C_LS_UBM14F01_M_CP",118.252,-12.592,3,118.222,-12.554,2.99],["C_RS_UBM01F01_M_CP",71.548,18.682,3,71.571,18.663,2.998],["C_RS_UBM02F01_M_CP",78.962,23.11,3,78.966,23.09,3.001],["C_RS_UBM03F01_M_CP",91.423,23.5,3,91.407,23.493,2.975],["C_RS_UBM04F01_M_CP",101.418,23.5,3,101.389,23.505,2.968],["C_RS_UBM05F01_M_CP",111.801,23.5,3,111.768,23.497,2.974],["C_RS_UBM06F01_M_CP",122.185,23.5,3,111.768,23.497,2.974],["C_RS_UBM07F01_M_CP",127.058,19.045,3,127.037,19.056,3.012],["C_RS_UBM08F01_M_CP",127.058,6.214,3,127.043,6.228,3.02],["C_RS_UBM09F01_M_CP",110.412,4.359,3,110.429,4.368,2.949],["C_RS_UBM10F01_M_CP",96.505,5.307,3,96.511,5.313,2.955],["C_RS_UBM11F01_M_CP",82.756,7.607,3,82.795,7.613,2.956],["C_RS_UBM12F01_M_CP",72.019,9.404,3,72.06,9.383,3.003],["C_RS_UBM13F01_M_CP",97.484,14.802,3,97.476,14.798,2.97],["C_RS_UBM14F01_M_CP",118.252,12.592,3,118.235,12.599,2.985],["C_LS_JPM01F01_M_CP",99.962,-34.965,17.402,99.981,-34.946,17.436],["C_LS_JPM02F01_M_CP",101.204,-34.965,17.402,101.219,-34.952,17.444],["C_LS_JPM03F01_M_CP",96.646,-29.472,8.687,96.636,-29.43,8.714],["C_LS_JPM04F01_M_CP",104.52,-29.472,8.687,104.522,-29.443,8.694],["C_RS_JPM01F01_M_CP",99.962,30.575,17.337,99.959,30.523,17.382],["C_RS_JPM02F01_M_CP",101.204,30.575,17.337,101.198,30.525,17.375],["C_RS_JPM03F01_M_CP",96.646,27.25,8.687,96.626,27.238,8.68],["C_RS_JPM04F01_M_CP",104.52,27.25,8.687,104.519,27.22,8.691],["C_LS_PTM01F01_M_CP",130,-22.676,31.016,130.017,-22.684,31.009],["C_LS_PTM02F01_M_CP",130,-13.635,31.016,130.015,-13.652,31.028],["C_LS_PTM03F01_M_CP",130,-6.5,31.016,130.019,-6.52,31.025],["C_LS_PTM04F01_M_CP",142.161,-16.565,30.834,142.2,-16.572,30.833],["C_LS_PTM05F01_M_CP",140.34,-13.201,30.834,140.37,-13.207,30.84],["C_LS_PTM06F01_M_CP",143.657,-13.047,30.834,140.37,-13.207,30.84],["C_RS_PTM01F01_M_CP",130,20.682,31.016,129.981,20.697,31.014],["C_RS_PTM02F01_M_CP",130,13.635,31.016,130.011,13.65,31.025],["C_RS_PTM03F01_M_CP",130,3.568,31.016,130.027,3.588,31.035],["C_RS_PTM04F01_M_CP",142.124,16.586,30.834,142.16,16.58,30.826],["C_RS_PTM05F01_M_CP",140.346,13.164,30.834,140.383,13.153,30.825],["C_RS_PTM06F01_M_CP",143.657,13.047,30.834,140.383,13.153,30.825],["C_LS_RPM01F01_M_CP",73.45,-24.245,10.59,73.481,-24.198,10.593],["C_LS_RPM02F01_M_CP",84.734,-29,7.625,84.794,-28.941,7.62],["C_LS_RPM03F01_M_CP",99.323,-29,7.625,99.365,-28.941,7.607],["C_LS_RPM04F01_M_CP",113.911,-29,7.625,113.943,-28.933,7.618],["C_LS_RPM05F01_M_CP",122.791,-29,7.625,122.811,-28.914,7.617],["C_RS_RPM01F01_M_CP",73.737,23.554,7.809,73.791,23.522,7.83],["C_RS_RPM03F01_M_CP",81.624,26.416,7.81,81.679,26.388,7.77],["C_RS_RPM04F01_M_CP",90.986,27,7.81,90.991,26.952,7.811],["C_RS_RPM05F01_M_CP",94.36,26.893,7.81,94.397,26.946,7.736],["C_RS_RPM07F01_M_CP",106.5,26.893,7.81,106.533,26.926,7.765],["C_RS_RPM09F01_M_CP",119,26.893,7.81,119.014,26.918,7.785],["C_RS_RPM10F01_M_CP",122.205,27,7.625,122.176,26.983,7.602],["C_LR_CPM01F01_M_CP",131.424,-28.656,30.329,131.448,-28.697,30.362],["C_LR_CPM02F01_M_CP",131.424,-28.656,22.844,131.431,-28.651,22.878],["C_LR_CPM03F01_M_CP",131.424,-28.656,15.359,131.432,-28.635,15.391],["C_LR_CPM04F01_M_CP",131.424,-28.656,7.875,131.44,-28.62,7.904],["C_RR_CPM01F01_M_CP",131.424,26.656,30.329,131.381,26.685,30.334],["C_RR_CPM02F01_M_CP",131.424,26.656,22.844,131.393,26.669,22.855],["C_RR_CPM03F01_M_CP",131.424,26.656,15.359,131.393,26.654,15.369],["C_RR_CPM04F01_M_CP",131.424,26.656,7.875,131.39,26.647,7.884],["C_LS_DDM01F01_M_CP",71.554,-20.457,29.693,71.556,-20.428,29.759],["C_LS_DDM02F01_M_CP",74.508,-22.737,27.909,74.549,-22.743,27.88],["C_LS_DDM03F01_M_CP",70.173,-6.609,29.8,70.184,-6.59,29.776],["C_LS_DDM04F01_M_CP",71.048,-6.609,28.802,71.066,-6.591,28.76],["C_RS_BBM01F01_M_CP",99.234,5.25,5.688,99.216,5.21,5.664],["C_RS_BBM02F01_M_CP",99.234,11.25,5.688,99.209,11.209,5.651],["C_RS_BBM03F01_M_CP",99.234,15.25,5.688,99.201,15.205,5.648],["C_RS_BBM04F01_M_CP",120.002,5.25,5.688,119.984,5.248,5.693],["C_RS_BBM05F01_M_CP",120.002,11.25,5.688,119.99,11.24,5.677],["C_RS_BBM06F01_M_CP",120.002,15.25,5.688,119.99,11.24,5.677],["C_RF_RPM01F01_M_CP",69.298,21.619,24.044,69.298,21.55,24.025],["C_RF_RPM02F01_M_CP",69.298,21.619,13.185,69.334,21.562,13.177],["C_LF_RPM01F01_M_CP",69.298,-21.619,24.044,69.305,-21.581,24.025],["C_LF_RPM02F01_M_CP",69.298,-21.619,13.185,69.342,-21.586,13.18],["C_RF_DFP01F01_M_CP",69.298,16.713,29.3,69.334,16.707,29.295],["C_LF_DFP01F01_M_CP",69.298,-16.713,29.3,69.341,-16.699,29.271],["C_F_GP01F01_M_CP",83.234,-1.5,29.291,83.253,-1.511,29.373],["C_LS_GP01F01_M_CP",86.234,-28,11.125,86.265,-27.951,11.104],["C_LF_JSP01F01_M_CI",71.625,-22.125,3,71.649,-22.1,3],["C_LR_JSP01F01_M_CI",128.433,-22.125,3,128.416,-22.081,3.041],["C_RF_JSP01F01_M_CI",71.625,22.125,3,71.63,22.089,3],["C_RR_JSP01F01_M_CI",128.433,22.125,3,128.38,22.121,3.011],["C_R_CONICAL_M_TP15",129.654,0,3.866,129.619,0,3.912]]; // [name, nomX, nomY, nomZ, measX, measY, measZ]
+const KEYS = [ // name keyword -> DISTRO object code or full-id substring
+ [/rub/i,'RBM'],[/conical|inspection conical/i,'CONICAL'],[/crush/i,'CPM'],[/jack/i,'JPM'],
+ [/motor|engine/i,'REM'],[/clip.?mount|bulkhead|centerline/i,'BHM'],[/seat/i,'SM'],[/window.?net/i,'WNM'],
+ [/exhaust/i,'EHM'],[/under.?body/i,'UBM'],[/fire/i,'FBM'],[/battery/i,'BBM'],[/ground/i,'GP'],
+ [/sway/i,'SBM'],[/trailing/i,'TAM'],[/tpms/i,'TPMS'],[/coil/i,'COM'],[/bumper/i,'BM'],[/wishbone|wish.?bone/i,'WBM']];
+const SKIPTOK=new Set(['LF','RF','LR','RR','LS','RS','CONST','CI','CP','PT','MP','PL','TP','ST']);
+const objOf = id => { const t=id.split('_').slice(1).find(x=>/^[A-Z]{2,}/i.test(x)&&!SKIPTOK.has(x.replace(/\d.*$/,'').toUpperCase())); return t?t.replace(/\d.*$/,'').toUpperCase():''; };
+function parseMeasurements(json){
+  const M = json.Measurements || json, out=[], skipped=[];
+  for(const [name,v] of Object.entries(M)){
+    const V=(v&&v.Values)||{}; const g=a=>V[a]&&typeof V[a].Value==='number'?V[a].Value:null;
+    const p=[g('X'),g('Y'),g('Z')];
+    if(p.some(x=>x===null)){skipped.push([name,'distance/other value only']);continue}
+    if(p.every(x=>x===0)){skipped.push([name,'plane entry, no XYZ (0,0,0)']);continue}
+    out.push({name,group:v.Group||'',p});
+  }
+  return {out,skipped};
+}
+function hintFor(name){
+  const h={}; for(const [re,code] of KEYS) if(re.test(name)){h.obj=code;break}
+  if(/upper|top/i.test(name)) h.pl='01'; if(/lower|bottom/i.test(name)) h.pl='02';
+  return h;
+}
+function matchAll(meas, tol, good){
+  const used={}; const rows=[];
+  for(const m of meas){
+    const h=hintFor(m.name);
+    const sc=REF.map(r=>({r,d:Math.hypot(m.p[0]-r[4],m.p[1]-r[5],m.p[2]-r[6])})).sort((a,b)=>a.d-b.d);
+    let best=sc[0], note=[];
+    if(h.obj){ // prefer closest candidate whose object code agrees with the name, if nearly as close
+      const hc=sc.find(s=>objOf(s.r[0])===h.obj || s.r[0].includes('_'+h.obj+'_'));
+      if(hc && hc.d<=tol && hc.d<=best.d+0.5){ if(hc!==best) note.push('name keyword preferred '+hc.r[0]+' over closer '+best.r[0]); best=hc; }
+      else if(objOf(best.r[0])!==h.obj) note.push('closest point is a different object type than the name suggests');
+    }
+    const second=sc.find(s=>s!==best);
+    let status = best.d<=good?'ok':best.d<=tol?'warn':'bad';
+    if(best.d>tol){ note.push('nothing within tolerance; nearest is '+best.d.toFixed(3)+' in away'); }
+    if(second && second.d-best.d<0.05 && best.d<=tol) { note.push('ambiguous: '+second.r[0]+' only '+(second.d-best.d).toFixed(3)+' in further'); if(status==='ok')status='warn'; }
+    const row={m,best,second,status,note,dm:[0,1,2].map(i=>m.p[i]-best.r[4+i]),dn:[0,1,2].map(i=>m.p[i]-best.r[1+i]),d:best.d};
+    rows.push(row);
+  }
+  for(const r of rows){ if(r.status!=='bad'){ (used[r.best.r[0]]=used[r.best.r[0]]||[]).push(r); } }
+  for(const [id,list] of Object.entries(used)) if(list.length>1){
+    list.sort((a,b)=>a.d-b.d);
+    list.slice(1).forEach(r=>{ r.note.push('also matched by '+list[0].m.name+' (closer); two of your points hit '+id); if(r.status==='ok')r.status='warn'; });
+  }
+  return rows;
+}
+const AX=['X','Y','Z'];
+const ootAxes=(r,pm)=>r.status==='bad'?[]:r.dm.map((x,i)=>Math.abs(x)>pm+1e-9?AX[i]:null).filter(Boolean);
+function toCSV(rows,pm){
+  const q=s=>'"'+String(s).replace(/"/g,'""')+'"';
+  const h=['Your name','Group','Status','DISTRO feature','Your X','Your Y','Your Z','dX vs measured','dY','dZ','3D dist','dX vs nominal','dY','dZ','Out of ±'+pm.toFixed(3)+' (axes)','Notes'];
+  const L=[h.map(q).join(',')];
+  for(const r of rows){ const b=r.status==='bad';
+    L.push([r.m.name,r.m.group,r.status==='ok'?'Match':r.status==='warn'?'Check':'No match',b?'':r.best.r[0],...r.m.p.map(x=>x.toFixed(4)),...(b?['','','','','','','']:[...r.dm.map(x=>x.toFixed(4)),r.d.toFixed(4),...r.dn.map(x=>x.toFixed(4))]),b?'':(ootAxes(r,pm).join(' ')||'in tol'),r.note.join('; ')].map(q).join(','));
+  }
+  return L.join('\n');
+}
+
+async function inflateRaw(u8){const ds=new DecompressionStream('deflate-raw');const w=ds.writable.getWriter();w.write(u8);w.close();return new Uint8Array(await new Response(ds.readable).arrayBuffer())}
+async function unzip(buf){
+  const u8=new Uint8Array(buf),dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+  let e=u8.length-22; while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;
+  if(e<0)throw new Error('this is not an .xlsx file (save it from Excel as .xlsx)');
+  const n=dv.getUint16(e+10,true); let p=dv.getUint32(e+16,true); const files={};
+  for(let i=0;i<n&&dv.getUint32(p,true)===0x02014b50;i++){
+    const method=dv.getUint16(p+10,true),csize=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),el=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),off=dv.getUint32(p+42,true);
+    files[new TextDecoder().decode(u8.subarray(p+46,p+46+nl))]={method,csize,off}; p+=46+nl+el+cl;
+  }
+  return {async read(name){const f=files[name]; if(!f)return null; const ln=dv.getUint16(f.off+26,true),le=dv.getUint16(f.off+28,true); const d=u8.subarray(f.off+30+ln+le,f.off+30+ln+le+f.csize); return new TextDecoder().decode(f.method===0?d:await inflateRaw(d));}};
+}
+const unesc=s=>s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(m,d)=>String.fromCharCode(+d)).replace(/&amp;/g,'&');
+async function readXlsx(buf){
+  const z=await unzip(buf); let path='xl/worksheets/sheet1.xml';
+  const wbx=await z.read('xl/workbook.xml'), rels=await z.read('xl/_rels/workbook.xml.rels');
+  if(wbx&&rels){const rid=(wbx.match(/<sheet\b[^>]*\br:id="([^"]+)"/)||[])[1]; const tag=rid&&[...rels.matchAll(/<Relationship\b[^>]*>/g)].map(m=>m[0]).find(t=>t.includes('Id="'+rid+'"')); const tg=tag&&(tag.match(/Target="([^"]+)"/)||[])[1]; if(tg)path=tg.startsWith('/')?tg.slice(1):'xl/'+tg;}
+  const sst=await z.read('xl/sharedStrings.xml');
+  const strs=sst?[...sst.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map(m=>unesc([...m[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(t=>t[1]).join(''))):[];
+  const xml=await z.read(path); if(!xml)throw new Error('could not find the worksheet inside the file');
+  const rows=[];
+  for(const rm of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)){
+    const rn=+((rm[1].match(/\br="(\d+)"/)||[])[1]||rows.length+1), row=rows[rn-1]=[];
+    for(const cm of (rm[2]||'').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){
+      const ref=(cm[1].match(/\br="([A-Z]+)\d+"/)||[])[1]; if(!ref)continue;
+      let ci=0; for(const ch of ref)ci=ci*26+ch.charCodeAt(0)-64; ci--;
+      const t=(cm[1].match(/\bt="(\w+)"/)||[])[1], body=cm[2]||'', v=(body.match(/<v>([\s\S]*?)<\/v>/)||[])[1];
+      if(t==='inlineStr')row[ci]=unesc([...body.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(x=>x[1]).join(''));
+      else if(v===undefined)continue; else if(t==='s')row[ci]=strs[+v]; else if(t==='str')row[ci]=unesc(v); else if(t==='b')row[ci]=v==='1'; else{const num=Number(v); row[ci]=isNaN(num)?v:num;}
+    }
+  }
+  return Array.from(rows,r=>r||[]);
+}
+function refFromRows(rows){
+  const ref=rows.filter(r=>typeof r[1]==='string'&&[2,3,4,5,6,7].every(i=>typeof r[i]==='number')).map(r=>[r[1].trim(),r[2],r[4],r[6],r[3],r[5],r[7]]);
+  const h=rows.findIndex(r=>typeof r[1]==='string'&&/part type/i.test(r[1])); const d=h>=0?rows[h+1]||[]:[];
+  return {ref,label:[d[1],d[2],d[8]].filter(Boolean).join(', ')};
+}
+if(typeof module!=='undefined') module.exports={ootAxes,readXlsx,refFromRows,parseMeasurements,matchAll,toCSV,setRef:r=>{REF=r}};
+</script>
+<script id="ui">
+if(typeof document!=='undefined'){
+const $=id=>document.getElementById(id); let last=null, lastPm=0.05, lastName='', lastJson=null, lastFile='';
+const f4=x=>x.toFixed(3);
+$('refInfo').textContent='DISTRO loaded: '+REF.length+' features (Center Section TCC0602, rev V6.2, built in)';
+function run(json,fname){
+  let parsed; try{parsed=parseMeasurements(json)}catch(e){return alert('Could not read that JSON: '+e.message)}
+  if(!parsed.out.length) return alert('No points with X, Y and Z found. Expected {"Measurements": {name: {"Values": {"X":{"Value":..}}}}}.');
+  lastJson=json; lastFile=fname; lastName=fname.replace(/\.json$/i,'');
+  const pm=Math.abs(+$('pm').value); if(isNaN(pm)) return alert('Enter a tolerance such as 0.050'); lastPm=pm;
+  const rows=matchAll(parsed.out,+$('tol').value,+$('good').value); last=rows;
+  const nOut=rows.filter(r=>ootAxes(r,pm).length).length;
+  const c=s=>rows.filter(r=>r.status===s).length;
+  $('summary').innerHTML='<span class="s-ok">'+c('ok')+' matched</span><span class="s-warn">'+c('warn')+' to check</span><span class="s-bad">'+c('bad')+' no match</span><span class="s-bad">'+nOut+' out of ±'+pm.toFixed(3)+'</span><span style="color:var(--mute);font-weight:400">'+parsed.skipped.length+' skipped (planes and distances)</span>';
+  const th=['Your name','Status','DISTRO feature','Your X','Your Y','Your Z','dX','dY','dZ','3D','Tolerance','Notes'];
+  document.querySelector('#tbl thead').innerHTML='<tr>'+th.map(t=>'<th>'+t+'</th>').join('')+'</tr>';
+  const E=s=>String(s).replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]));
+  document.querySelector('#tbl tbody').innerHTML=rows.map(r=>{const b=r.status==='bad';
+    const lab=r.status==='ok'?'Match':r.status==='warn'?'Check':'No match';
+    return '<tr class="'+r.status+'"><td>'+E(r.m.name)+'</td><td><span class="tag '+r.status+'">'+lab+'</span></td><td>'+(b?'-':E(r.best.r[0]))+'</td>'+
+    r.m.p.map(x=>'<td class="n">'+f4(x)+'</td>').join('')+
+    (b?'<td></td><td></td><td></td><td class="n">'+f4(r.d)+'</td>':r.dm.map(x=>'<td class="n'+(Math.abs(x)>pm+1e-9?' oot':'')+'">'+(x>=0?'+':'')+f4(x)+'</td>').join('')+'<td class="n">'+f4(r.d)+'</td>')+'<td>'+(b?'':(ootAxes(r,pm).length?'<b class="s-bad">Out: '+ootAxes(r,pm).join(' ')+'</b>':'<span class="s-ok">In</span>'))+'</td>'+
+    '<td class="note">'+E(r.note.join('; '))+'</td></tr>'}).join('');
+  $('tblWrap').classList.remove('hide'); $('csvBtn').classList.remove('hide');
+  if(parsed.skipped.length) $('summary').title=parsed.skipped.map(s=>s[0]+': '+s[1]).join('\n');
+}
+function readJson(file){ if(!file)return; const fr=new FileReader(); fr.onload=()=>{ try{run(JSON.parse(fr.result),file.name)}catch(e){alert('That file is not valid JSON: '+e.message)} }; fr.readAsText(file); }
+$('jsonIn').onchange=e=>readJson(e.target.files[0]);
+const d=$('drop'); ['dragenter','dragover'].forEach(v=>d.addEventListener(v,e=>{e.preventDefault();d.classList.add('over')}));
+['dragleave','drop'].forEach(v=>d.addEventListener(v,e=>{e.preventDefault();d.classList.remove('over')}));
+d.addEventListener('drop',e=>readJson(e.dataTransfer.files[0]));
+document.querySelectorAll('label.btn').forEach(l=>l.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();l.click()}}));
+$('xlsIn').onchange=async e=>{ const f=e.target.files[0]; if(!f)return;
+  try{ const r=refFromRows(await readXlsx(await f.arrayBuffer()));
+    if(!r.ref.length) throw new Error('no feature rows found. Expected the feature ID in column B and X, XmN, Y, YmN, Z, ZmN in columns C to H.');
+    REF=r.ref; $('refInfo').textContent='DISTRO loaded: '+r.ref.length+' features'+(r.label?' ('+r.label+')':'')+' from '+f.name;
+    if(lastJson) run(lastJson,lastFile);
+  }catch(err){ alert('Could not read that DISTRO file: '+err.message); }
+  e.target.value=''; };
+$('csvBtn').onclick=()=>{ if(!last)return; const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([toCSV(last,lastPm)],{type:'text/csv'})); a.download=lastName+'_matched.csv'; a.click(); };
+$('pm').onchange=$('tol').onchange=$('good').onchange=()=>{ if(lastJson) run(lastJson,lastFile); };
+}
+</script></body></html>
